@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Virtual Memory Optimization Challenge</title>
+
+<style>
+    body {
+        background: #111;
+        color: #f1f1f1;
+        font-family: Arial, sans-serif;
+        padding: 20px;
+    }
+
+    .container {
+        max-width: 900px;
+        margin: auto;
+        background: #222;
+        padding: 25px;
+        border-radius: 10px;
+        box-shadow: 0 0 10px #000;
+    }
+
+    h1 {
+        text-align: center;
+        color: #39A7FF;
+    }
+
+    .subtitle {
+        text-align: center;
+        margin-bottom: 20px;
+        color: #aaa;
+    }
+
+    .input-section label {
+        display: block;
+        margin-top: 10px;
+        font-size: 14px;
+    }
+
+    .input-section input, select {
+        width: 100%;
+        padding: 10px;
+        margin-top: 4px;
+        border-radius: 5px;
+        border: none;
+    }
+
+    button {
+        margin-top: 15px;
+        width: 100%;
+        padding: 12px;
+        background: #39A7FF;
+        border: none;
+        color: white;
+        font-size: 16px;
+        border-radius: 5px;
+        cursor: pointer;
+    }
+
+    button:hover {
+        background: #118df0;
+    }
+
+    .frames {
+        display: flex;
+        gap: 10px;
+        margin-top: 15px;
+    }
+
+    .frame {
+        width: 70px;
+        height: 70px;
+        background: #333;
+        border: 2px solid #555;
+        border-radius: 5px;
+        text-align: center;
+        line-height: 70px;
+        font-size: 24px;
+    }
+
+    .frame.active {
+        background: #39A7FF;
+        color: #000;
+        font-weight: bold;
+    }
+
+    .log, .summary {
+        background: #1b1b1b;
+        padding: 15px;
+        border-radius: 5px;
+        min-height: 100px;
+        max-height: 300px;
+        overflow-y: auto;
+        margin-bottom: 20px;
+    }
+
+    .log-entry {
+        margin-bottom: 8px;
+        padding: 8px;
+        background: #222;
+        border-left: 4px solid #39A7FF;
+    }
+
+</style>
+</head>
+<body>
+
+<div class="container">
+
+    <h1>Virtual Memory Optimization Challenge</h1>
+    <p class="subtitle">Paging • Page Faults • FIFO • LRU • Optimal</p>
+
+    <div class="input-section">
+        <label>Reference String (comma separated):</label>
+        <input id="refString" type="text" value="7,0,1,2,0,3,0,4,2,3,0,3,2">
+
+        <label>Number of Frames:</label>
+        <input id="frames" type="number" value="3" min="1">
+
+        <label>Page Replacement Algorithm:</label>
+        <select id="algorithm">
+            <option value="FIFO">FIFO</option>
+            <option value="LRU">LRU</option>
+            <option value="Optimal">Optimal</option>
+        </select>
+
+        <button onclick="runSimulation()">Run Simulation</button>
+    </div>
+
+    <h2>Memory Frames</h2>
+    <div id="memoryFrames" class="frames"></div>
+
+    <h2>Simulation Log</h2>
+    <div id="log" class="log"></div>
+
+    <h2>Summary</h2>
+    <div id="summary" class="summary"></div>
+
+</div>
+
+
+<!-- ==============================
+     COMBINED JAVASCRIPT
+================================= -->
+<script>
+function runSimulation() {
+    const refString = document.getElementById("refString").value.split(",").map(Number);
+    const frames = parseInt(document.getElementById("frames").value);
+    const algorithm = document.getElementById("algorithm").value;
+
+    let memory = Array(frames).fill(null);
+    let log = [];
+    let faults = 0;
+
+    const memoryFramesDiv = document.getElementById("memoryFrames");
+    const logDiv = document.getElementById("log");
+    const summaryDiv = document.getElementById("summary");
+
+    logDiv.innerHTML = "";
+    summaryDiv.innerHTML = "";
+    memoryFramesDiv.innerHTML = "";
+
+    memory.forEach(() => {
+        memoryFramesDiv.innerHTML += `<div class='frame'></div>`;
+    });
+
+    let frameUsage = []; // For FIFO & LRU
+
+    function updateFrames(activeIndex = -1) {
+        const framesDiv = document.querySelectorAll(".frame");
+        for (let i = 0; i < frames; i++) {
+            framesDiv[i].className = "frame";
+            framesDiv[i].innerText = memory[i] !== null ? memory[i] : "";
+            if (i === activeIndex) framesDiv[i].classList.add("active");
+        }
+    }
+
+    function logEvent(text) {
+        logDiv.innerHTML += `<div class='log-entry'>${text}</div>`;
+    }
+
+    function optimalVictim(currentIndex) {
+        let farthest = -1;
+        let victimIndex = 0;
+
+        for (let i = 0; i < memory.length; i++) {
+            let page = memory[i];
+            let nextUse = refString.slice(currentIndex + 1).indexOf(page);
+
+            if (nextUse === -1) return i; // Not used again → best victim
+            if (nextUse > farthest) {
+                farthest = nextUse;
+                victimIndex = i;
+            }
+        }
+        return victimIndex;
+    }
+
+    for (let i = 0; i < refString.length; i++) {
+        let page = refString[i];
+
+        updateFrames();
+
+        if (memory.includes(page)) {
+            logEvent(`Page ${page} → HIT`);
+            frameUsage = frameUsage.filter(x => x !== page);
+            frameUsage.push(page);
+            continue;
+        }
+
+        // Page fault
+        faults++;
+        logEvent(`Page ${page} → FAULT`);
+
+        let emptyIndex = memory.indexOf(null);
+
+        if (emptyIndex !== -1) {
+            memory[emptyIndex] = page;
+            frameUsage.push(page);
+            updateFrames(emptyIndex);
+            continue;
+        }
+
+        // Page replacement
+        let victimPage;
+        let victimIndex;
+
+        if (algorithm === "FIFO") {
+            victimPage = frameUsage.shift();
+            victimIndex = memory.indexOf(victimPage);
+        } 
+        else if (algorithm === "LRU") {
+            victimPage = frameUsage.shift();
+            victimIndex = memory.indexOf(victimPage);
+        } 
+        else if (algorithm === "Optimal") {
+            victimIndex = optimalVictim(i);
+            victimPage = memory[victimIndex];
+        }
+
+        memory[victimIndex] = page;
+        logEvent(`Replaced Page ${victimPage} → ${page}`);
+
+        frameUsage.push(page);
+        updateFrames(victimIndex);
+    }
+
+    summaryDiv.innerHTML = `
+        <p><strong>Total Page Faults:</strong> ${faults}</p>
+        <p><strong>Fault Rate:</strong> ${(faults / refString.length * 100).toFixed(2)}%</p>
+        <p><strong>Algorithm:</strong> ${algorithm}</p>
+    `;
+}
+</script>
+
+</body>
+</html>
